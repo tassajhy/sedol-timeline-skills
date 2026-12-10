@@ -88,7 +88,7 @@ description: "SOOP(숲, 구 아프리카TV) 다시보기의 자막·채팅·후�
 - `captureFrames`의 `newPage`는 실제 Playwright 호환 브라우저 컨텍스트에서 **새 탭**을 만드는 함수입니다. 승인된 SOOP 컨텍스트만 연결하고 `authorizedContext: true`는 이를 확인한 뒤에만 지정합니다. 이 값 자체가 사용자 승인을 대신하지 않습니다.
 - 캡처는 `goto`, `route`, `url`, `mainFrame`, `evaluate`, `waitForFunction`, `locator`, `close`를 실제 지원하는 페이지에서만 실행합니다. 도구가 다른 인터페이스라면 현재 도구의 문서로 연결 코드를 작성하거나 캡처 불가를 알립니다. 기존 사용자 탭을 `newPage`의 반환값으로 주지 않습니다.
 - 캡처 예: `await captureFrames({ titleNo, seconds: [23820, 25500], newPage, authorizedContext: true })`를 사용하고, 반환된 영상 이미지는 현재 환경의 실제 이미지 표시 기능으로 확인합니다. `actualSecond`는 확인한 재생 초이며 요청 시점과 최대 8초 차이를 허용합니다. `shown`과 함께 확인하고, 더 정확한 프레임이 필요하면 실제 플레이어에서 다시 검토합니다. `dataUrl` 전체를 텍스트 로그에 출력하지 않습니다.
-- 캡처 시각은 실제 영상 요소의 `currentTime`으로 계산합니다. 채팅·자막·본문의 시간 문자열은 근거로 삼지 않습니다. 기본 `videoTimeMode: 'vod'`는 영상 요소가 VOD 누적 시간을 제공하는 경우입니다. 실제 플레이어가 파트 상대 시간을 사용하는 것으로 확인되면, 비공개 메타의 `files`에서 검증한 `off`, `dur`만 `parts`에 전달하고 `videoTimeMode: 'part'`로 호출합니다. 이 모드는 요청 시점의 파트 오프셋을 더합니다. 시간 방식이 확인되지 않거나 시각 검증에 실패하면 캡처를 근거로 챔피언·결과를 확정하지 않습니다.
+- 기본 `videoTimeMode: 'vod'`는 영상 요소의 `currentTime`이 VOD 누적 시간임을 확인한 경우에만 사용합니다. 파트 상대 시간을 제공하는 플레이어에서는 비공개 메타 `files`의 `off`, `dur`를 `parts`로 전달하고 `videoTimeMode: 'part'`로 호출합니다. 이 모드는 실제 재생 영상의 길이로 파트를 유일하게 구분하고, SOOP 플레이어 자체의 누적 시계로 파트와 시각을 교차 확인한 프레임만 반환합니다. 같은 길이(또는 2초 이내 차이)의 파트, 시계가 없는 플레이어, 탐색 중이거나 정보가 맞지 않는 영상은 `FRAME_PART_UNVERIFIED` 또는 캡처 오류로 중단합니다. 실패하면 `vod`로 재시도해 근거로 삼지 말고, 실제 플레이어에 표시된 누적 시각에서 수동으로 확인하거나 ‘확인 필요’로 남깁니다. 채팅·자막·페이지 본문의 시간 문자열은 검증에 사용하지 않습니다.
 
 실행 폴더에는 디렉터리 `0700`, 파일 `0600` 권한을 요청합니다. Windows에서는 실제 접근 범위가 상속된 ACL에 따르므로 개인 계정의 임시 폴더인지 확인합니다. 같은 운영체제 계정의 악성 프로그램이나 관리자에 대한 격리를 보장하지 않습니다. 최대 48시간·50파트·2,000요청, 응답당 8MiB·전체 256MiB를 넘으면 범위를 줄이도록 알립니다. 채팅 요청은 서버와 세션의 부담을 줄이기 위해 순차 처리하며, 원본보다 수집 시간이 길어질 수 있습니다.
 
@@ -247,7 +247,8 @@ const MESSAGES = {
   SCHEMA: '서버의 데이터 구조를 확인하지 못했습니다.', STORAGE: '비공개 작업 파일에 접근하지 못했습니다.',
   WORKSPACE: '저장소 밖의 비공개 작업 위치를 확보하지 못했습니다.',
   UNEXPECTED: '예상하지 못한 오류로 작업을 중단했습니다. 비공개 원인을 확인해 주세요.',
-  FRAME: '영상 화면을 확인하지 못했습니다.', AUTHORIZATION: '승인된 SOOP 브라우저 환경이 필요합니다.'
+  FRAME: '영상 화면을 확인하지 못했습니다.', FRAME_PART_UNVERIFIED: '실제로 재생 중인 파트를 확인하지 못했습니다. SOOP 플레이어의 누적 시각에서 수동으로 검증해 주세요.',
+  AUTHORIZATION: '승인된 SOOP 브라우저 환경이 필요합니다.'
 };
 
 export class TimelineError extends Error {
@@ -468,6 +469,48 @@ export async function collectTimeline({ titleNo, transport, chatHosts = [], onWo
   } catch (e) { throw wrap(e); }
 }
 
+// 브라우저에서 실행: 신청한 시각으로 플레이어 상태를 추정하지 않고, 영상과 자체 시계를 한 번에 읽는다.
+function readPartFrame({ part, total, durationTolerance, requested, tolerance, capture = false }) {
+  const player = document.querySelector('#player');
+  const video = player?.querySelector('video#video'); // 광고용 영상과 구별
+  const clocks = player?.querySelectorAll('.time_display .time-current');
+  const totals = player?.querySelectorAll('.time_display .time-duration');
+  if (!video || clocks?.length !== 1 || totals?.length !== 1) return null;
+  const parse = text => {
+    const m = /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(text.trim());
+    return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : NaN;
+  };
+  const evidence = () => {
+    const local = video.currentTime, duration = video.duration;
+    const clock = parse(clocks[0].textContent), shownTotal = parse(totals[0].textContent);
+    if (video.paused || video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight || !video.currentSrc ||
+        !Number.isFinite(local) || local < 0 || local > duration || !Number.isFinite(duration) || Math.abs(duration - part.dur) > durationTolerance ||
+        !Number.isFinite(shownTotal) || Math.abs(shownTotal - total) > 2 || !Number.isFinite(clock)) return null;
+    const actual = part.off + local, end = part.off + part.dur;
+    // 시계는 초 단위로 잘리고 한 박자 늦을 수 있다. 다만 현재 파트·실제 영상 초와도 맞아야 한다.
+    if (clock < Math.floor(part.off) || clock > end || actual > end ||
+        (!part.last && (clock >= end || actual >= end)) ||
+        Math.abs(clock - actual) > 1.5 || Math.abs(requested - actual) > tolerance || Math.abs(requested - clock) > tolerance) return null;
+    return { local, duration };
+  };
+  const before = evidence();
+  if (!before) return null;
+  if (!capture) return true;
+  const source = video.currentSrc; // 전환 감지용으로만 메모리에서 비교. 반환하거나 기록하지 않는다.
+  const scale = Math.min(1, 1920 / video.videoWidth, 1080 / video.videoHeight);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+  const after = evidence();
+  if (!after || player.querySelector('video#video') !== video || video.currentSrc !== source ||
+      after.duration !== before.duration || Math.abs(after.local - before.local) > 0.5) return null;
+  return { mediaSecond: before.local, dataUrl };
+}
+
 export async function captureFrames({ titleNo, seconds, newPage, authorizedContext = false, videoTimeMode = 'vod', parts } = {}) {
   let page, primary;
   try {
@@ -491,15 +534,31 @@ export async function captureFrames({ titleNo, seconds, newPage, authorizedConte
       const requested = Math.round(second);
       const selectedPart = videoTimeMode === 'part' ? verifiedParts.find((part, index) => requested >= part.off && (requested < part.off + part.dur || (index === verifiedParts.length - 1 && requested === part.off + part.dur))) : null;
       if (videoTimeMode === 'part' && !selectedPart) fail('INPUT');
-      const partOffset = selectedPart?.off || 0, maxMediaTime = selectedPart?.dur || (verifiedParts ? verifiedParts.at(-1).off + verifiedParts.at(-1).dur : LIMITS.seconds);
+      const total = verifiedParts ? verifiedParts.at(-1).off + verifiedParts.at(-1).dur : LIMITS.seconds;
+      const partOffset = selectedPart?.off || 0, maxMediaTime = selectedPart?.dur || total;
+      const durationTolerance = 1;
+      // 길이가 비슷해 실제 영상을 유일하게 가리킬 수 없으면 요청 값으로 보정하지 않는다.
+      if (selectedPart && verifiedParts.some(p => p !== selectedPart && Math.abs(p.dur - selectedPart.dur) <= 2 * durationTolerance)) fail('FRAME_PART_UNVERIFIED');
+      const selector = selectedPart ? '#player video#video' : 'video';
       const u = new URL(`https://vod.sooplive.com/player/${titleNo}`); u.searchParams.set('change_second', String(requested));
       await page.goto(u.href, { waitUntil: 'domcontentloaded', timeout: 20000 }); if (!isPlayer(page.url())) fail('URL');
-      await page.waitForFunction(() => { const v = document.querySelector('video'); if (!v) return false; v.muted = true; return v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0; }, null, { timeout: 20000 });
-      const playing = await page.evaluate(async () => { const v = document.querySelector('video'); if (!v) throw new Error('영상을 찾지 못했습니다.'); v.muted = true; if (!v.paused) return true; let playTimer; try { await Promise.race([v.play(), new Promise((_, reject) => { playTimer = setTimeout(() => reject(new Error('영상 재생 준비 시간이 초과되었습니다.')), 5000); })]); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; throw e; } finally { clearTimeout(playTimer); } });
-      if (!playing) await page.locator('video').first().click({ timeout: 5000 });
-      await page.waitForFunction(({ requested, tolerance, partOffset, maxMediaTime }) => { const v = document.querySelector('video'); if (!v || v.paused || v.readyState < 2) return false; const media = v.currentTime; return Number.isFinite(media) && media >= 0 && media <= maxMediaTime && Math.abs(partOffset + media - requested) <= tolerance; }, { requested, tolerance: 8, partOffset, maxMediaTime }, { timeout: 20000 });
-      if (!isPlayer(page.url())) fail('URL');
-      const shot = await page.evaluate(() => { const v = document.querySelector('video'); if (!v || v.readyState < 2 || !v.videoWidth || !v.videoHeight) throw new Error('영상 프레임을 준비하지 못했습니다.'); v.muted = true; const scale = Math.min(1, 1920 / v.videoWidth, 1080 / v.videoHeight); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(v.videoWidth * scale)); canvas.height = Math.max(1, Math.round(v.videoHeight * scale)); const context = canvas.getContext('2d'); if (!context) throw new Error('영상 캔버스를 준비하지 못했습니다.'); context.drawImage(v, 0, 0, canvas.width, canvas.height); return { mediaSecond: v.currentTime, dataUrl: canvas.toDataURL('image/jpeg', 0.85) }; });
+      await page.waitForFunction(sel => { const v = document.querySelector(sel); if (!v) return false; v.muted = true; return v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0; }, selector, { timeout: 20000 });
+      const playing = await page.evaluate(async sel => { const v = document.querySelector(sel); if (!v) throw new Error('영상을 찾지 못했습니다.'); v.muted = true; if (!v.paused) return true; let playTimer; try { await Promise.race([v.play(), new Promise((_, reject) => { playTimer = setTimeout(() => reject(new Error('영상 재생 준비 시간이 초과되었습니다.')), 5000); })]); return true; } catch (e) { if (e.name === 'NotAllowedError') return false; throw e; } finally { clearTimeout(playTimer); } }, selector);
+      if (!playing) await page.locator(selector).first().click({ timeout: 5000 });
+      let shot;
+      if (selectedPart) {
+        const check = { part: { ...selectedPart, last: selectedPart === verifiedParts.at(-1) }, total, durationTolerance, requested, tolerance: 8 };
+        try { await page.waitForFunction(readPartFrame, check, { timeout: 20000 }); }
+        catch { if (!isPlayer(page.url())) fail('URL'); fail('FRAME_PART_UNVERIFIED'); }
+        if (!isPlayer(page.url())) fail('URL');
+        shot = await page.evaluate(readPartFrame, { ...check, capture: true });
+        if (!isPlayer(page.url())) fail('URL');
+        if (!shot) fail('FRAME_PART_UNVERIFIED');
+      } else {
+        await page.waitForFunction(({ requested, tolerance, maxMediaTime }) => { const v = document.querySelector('video'); if (!v || v.paused || v.readyState < 2) return false; const media = v.currentTime; return Number.isFinite(media) && media >= 0 && media <= maxMediaTime && Math.abs(media - requested) <= tolerance; }, { requested, tolerance: 8, maxMediaTime }, { timeout: 20000 });
+        if (!isPlayer(page.url())) fail('URL');
+        shot = await page.evaluate(() => { const v = document.querySelector('video'); if (!v || v.readyState < 2 || !v.videoWidth || !v.videoHeight) throw new Error('영상 프레임을 준비하지 못했습니다.'); v.muted = true; const scale = Math.min(1, 1920 / v.videoWidth, 1080 / v.videoHeight); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(v.videoWidth * scale)); canvas.height = Math.max(1, Math.round(v.videoHeight * scale)); const context = canvas.getContext('2d'); if (!context) throw new Error('영상 캔버스를 준비하지 못했습니다.'); context.drawImage(v, 0, 0, canvas.width, canvas.height); return { mediaSecond: v.currentTime, dataUrl: canvas.toDataURL('image/jpeg', 0.85) }; });
+      }
       const actualSecond = partOffset + shot?.mediaSecond;
       if (!isPlayer(page.url()) || !shot || !Number.isFinite(shot.mediaSecond) || shot.mediaSecond < 0 || shot.mediaSecond > maxMediaTime || !Number.isFinite(actualSecond) || Math.abs(actualSecond - requested) > 8 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(shot.dataUrl) || shot.dataUrl.length > 4 * 1024 ** 2) fail('FRAME');
       shots.push({ second, shown: formatTime(actualSecond), actualSecond, mediaSecond: shot.mediaSecond, dataUrl: shot.dataUrl });
