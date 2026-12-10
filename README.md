@@ -4,9 +4,11 @@ SOOP 다시보기에서 이세계아이돌 팬 타임라인과 댓글 분할본�
 
 ## 다운로드
 
-- **[최신 SKILL.md 다운로드](https://github.com/tassajhy/sedol-timeline-skills/releases/latest/download/SKILL.md)**
-- **[설치용 ZIP 다운로드](https://github.com/tassajhy/sedol-timeline-skills/releases/latest/download/soop-vod-timeline.zip)**
-- [다운로드 전 내용 확인](SKILL.md) · [릴리스와 이전 버전 보기](https://github.com/tassajhy/sedol-timeline-skills/releases)
+**v0.2.1 변경 사항:** 여러 파트로 나뉜 SOOP 다시보기에서 다른 파트의 화면을 요청한 시각의 프레임으로 잘못 승인하는 오류를 수정했습니다. 현재 파트를 확인할 수 없으면 자동 캡처하지 않고 수동 확인으로 안내합니다.
+
+- **[v0.2.1 SKILL.md 바로 다운로드](https://github.com/tassajhy/sedol-timeline-skills/releases/download/v0.2.1/SKILL.md)**
+- **[v0.2.1 설치용 ZIP 바로 다운로드](https://github.com/tassajhy/sedol-timeline-skills/releases/download/v0.2.1/soop-vod-timeline.zip)**
+- [v0.2.1 릴리스 설명](https://github.com/tassajhy/sedol-timeline-skills/releases/tag/v0.2.1) · [다운로드 전 내용 확인](SKILL.md) · [전체 릴리스 보기](https://github.com/tassajhy/sedol-timeline-skills/releases)
 
 `SKILL.md` 하나만 받거나 설치용 ZIP을 받으시면 됩니다. 저장소 전체를 내려받을 필요는 없습니다.
 
