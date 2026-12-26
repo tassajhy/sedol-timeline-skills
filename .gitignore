@@ -5,10 +5,17 @@ artifacts/
 meta.json
 subs.json
 chat.json
+chat-peaks.json
 events.json
 seg*_input.md
 seg*_out.md
 *_타임라인_*.txt
+*_본댓글.txt
+*_답글*.txt
+summary.txt
+comments.txt
+main.txt
+reply-*.txt
 *.log
 *.png
 *.jpg
