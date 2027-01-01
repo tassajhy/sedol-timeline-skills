@@ -40,7 +40,7 @@ description: "SOOP(숲, 구 아프리카TV) 다시보기 VOD의 팬 타임라인
    ```js
    // runtimeFile은 바로 앞 단계에서 검토하여 저장한 로컬 .mjs 파일입니다.
    const { pathToFileURL } = await import('node:url');
-   const { collectTimeline, captureFrames, planFusion, checkFusion, previewSchedule } = await import(pathToFileURL(runtimeFile).href);
+   const { collectTimeline, captureFrames, openReview, planFusion, checkFusion, previewSchedule } = await import(pathToFileURL(runtimeFile).href);
    let privateFiles;
    const run = await collectTimeline({
      titleNo: vodNumber, // 확인한 VOD 번호 문자열
@@ -70,6 +70,7 @@ description: "SOOP(숲, 구 아프리카TV) 다시보기 VOD의 팬 타임라인
    - 시각보다 인물·행동·계기·결과로 같은 사건인지 판단합니다. 큰 구간은 실제 코너·합방 전환에 맞추고 규칙, 대표 대화나 행동, 결말을 연결합니다. 한 항목과 아래 ㄴ줄은 함께 옮깁니다. 원장면과 영상 복기, 글 열람과 최초 재생·중단·재개는 구별합니다. 로딩·대기·마무리 인사 직전도 살핍니다.
    - 선택과 실제 시작, 시작 전 취소와 플레이, 개인 기록·팀 점수·종목 순위·누적 순위와 동점 규칙, 정답 수와 획득점을 구별합니다. 서로 다른 발언을 이어서 직접인용하지 않습니다.
 6. **검증**
+   - **중복 확인 방지:** 원음·화면은 아래 `같은 장면을 다시 확인하지 않는 방법`에 따라 기존 판정부터 조회합니다. 원음은 장면당 기본 1회, 최대 2회입니다.
    - **하트 인용:** 앞뒤 발언을 살피고, 여러 화자가 섞인 장면은 영상·음성·배역 등으로 실제 화자를 확인합니다. 자막만으로 확정할 수 없으면 인용 대신 상황을 서술합니다.
    - **이름:** 비공개 `chat.json`과 프로필로 방송에 등장한 공개 활동명을 확인합니다. 채팅 작성자의 실제 닉네임을 타임라인 인물로 잘못 복원하지 않습니다. 사람 이름에는 기존 문체 규칙대로 가능한 한 "님"을 붙입니다.
    - **화면:** 불확실한 챔피언·판 결과·곡명·화면 글자만 영상 영역으로 캡처합니다. 전체 화면·다른 탭·주소창·계정 메뉴는 캡처하지 않습니다. 실제 시간은 반환된 `shown`으로 확인합니다. 롤은 하단 HUD 초상화와 레벨, 사거리 원이 있는 챔피언이 본인입니다.
@@ -102,7 +103,7 @@ description: "SOOP(숲, 구 아프리카TV) 다시보기 VOD의 팬 타임라인
 
 - `stations/`, `schedules/` 등 실제 방송국 프로필·일정과 개인 상태 폴더
 - `meta.json`, `subs.json`, `chat.json`, `chat-peaks.json`, `events.json`, `sarsa-outline.json`, `tracks.json` 등 수집 자료
-- `seg*_scene.md`, `seg*_story.md`, `seg*_picks.tsv`, `seg*_out.md`, `story-notes.md`, `fusion-candidates.json`, `fusion.tsv`, 캡처, 로그와 임시 모듈
+- `seg*_scene.md`, `seg*_story.md`, `seg*_picks.tsv`, `seg*_out.md`, `story-notes.md`, `fusion-candidates.json`, `fusion.tsv`, `review.jsonl`, 캡처, 로그와 임시 모듈
 - 검토 전 타임라인, `.env` 계열 파일, 인증정보·브라우저 프로필·저장된 세션
 
 ## 데이터 출처 (스크립트가 깨졌을 때 참고)
@@ -133,6 +134,30 @@ description: "SOOP(숲, 구 아프리카TV) 다시보기 VOD의 팬 타임라인
 - **곡·공지:** 공지 후보를 실제 매니저 공지, 고정 메시지, 자막·가사·화면과 대조합니다. `!공지`나 `!공지삭제` 입력만으로 관리자·곡명·재생을 확정하지 않습니다. 공지만 있고 다른 재생 근거가 없으면 공지보다 약 10초 앞은 탐색용 추정입니다. 후보보다 앞에서 원본을 확인해 앞 곡·BGM·미리듣기와 구별되는 첫 반주부터, 전주가 없으면 첫 음부터 링크합니다. 첫 가사나 공지 시각으로 대신하지 않고, 확인된 시각에서 다시 10초를 빼지 않습니다. 가수·제목·직접 부른 곡과 BGM을 구별하고, 불확실한 곡은 확인 목록에 남깁니다.
 - **민감한 장면:** 가벼운 농담·자기 드립·경기 평가를 비방과 구별합니다. 사생활, 동의 없는 개인정보, 실제 인신공격·갈등·확인되지 않은 의혹은 피크라도 공개본에서 우선 제외합니다. 필요한 경우 사용자에게만 시간·맥락·제외 이유를 전달합니다. 포함 승인이 개인정보 보호·팩트 확인 의무를 없애지는 않습니다.
 - **재생 링크:** 독립 인용은 첫 발화, 질문과 답을 함께 요약하면 문답이 시작된 곳, 결과만 적으면 성공이 처음 드러난 곳을 씁니다. 자막 표시·채팅 등록·반복 대사를 시작으로 단정하거나 일정한 초를 일괄 보정하지 않습니다. 퀴즈는 문항별 출제와 실제 정답 공개 시점을 각각 기록합니다. 스포일러를 피하려면 답 자체는 빼고 `ㄴHH:MM:SS 정답 공개`만 남깁니다. 시상식은 상 소개·호명·소감을 따로 기록하면 각각의 실제 시작, 한 줄로 묶으면 상 소개부터 링크합니다.
+
+### 같은 장면을 다시 확인하지 않는 방법
+
+- 원본 확인은 주 담당자 한 명이 한 탭씩 순서대로 진행합니다. 같은 VOD의 목차·자막·채팅·클립 후보가 같은 사건이나 문답을 가리키면 처음 정한 장면 키(`HH:MM:SS`)를 함께 씁니다. 탐색 위치나 공개 시각을 고쳐도 키는 바꾸지 않습니다. 다른 판·실연과 나중의 복기는 구별합니다.
+- 원음과 화면 확인 전 `review.near(start, duration)`으로 앞뒤 여유를 두고 기록을 찾습니다. 같은 구간의 문답과 반응, 앞 곡 끝과 다음 곡 전주는 한 번에 확인합니다. **원음은 필요한 장면당 기본 1회, 미확정일 때만 사유를 적고 추가 1회, 총 2회까지**입니다. 키 차이가 10초 이내이고 짧은 구간의 65% 이상이 겹치면 기존 키를 먼저 확인하도록 차단합니다.
+- 확인 직후 실제 시각·화자·대사 또는 행동·결과와 근거를 `확정`·`미확정`·`보류` 중 하나로 기록합니다. 확정 후에는 새 증거와 구체적으로 충돌하는 부분만 다시 확인합니다. 원음은 이때도 2회가 상한입니다. 보류하거나 끝까지 불분명하면 추측·직접인용 대신 확인한 사실만 씁니다. 편집·압축·최종 검수·재개 때는 기록으로 누락과 근거를 대조합니다. 검수 자체를 생략하지 않습니다.
+- **롤 화면은 판 경계·챔피언·포지션·결과와 주요 교전·오브젝트 중심**으로 봅니다. 경기 전체를 일정 간격으로 훑지 않습니다. 필요한 정보를 한 화면에서 함께 읽고 이미 확인한 킬 로그·결과창을 다시 열지 않습니다. 기존 프레임에서 먼저 확대하고 판독할 수 없는 부분만 앞뒤 프레임으로 보충합니다.
+
+`openReview`에는 이번 수집의 `privateFiles`를 전달합니다. 원음은 승인한 해당 VOD에서 누적 재생 초를 쓰는 `player.url()` 및 `player.audio.listen({start,duration})` 연결을 실제로 지원할 때만 사용합니다. 지원하지 않으면 `openReview(privateFiles)`로 화면 판정만 기록하고 원음은 미확인으로 남깁니다. 연결을 자동으로 탐색하지 않습니다.
+
+```js
+// 연결과 권한을 확인한 경우의 예입니다. key는 장면 키, start와 duration은 초 단위입니다.
+const review = await openReview(privateFiles, { player, authorizedContext: true });
+const existing = review.near(Math.max(0, start - 10), duration + 20);
+// 기존 기록으로 해결되지 않은 경우에만 다음 단계를 하나씩 실행합니다.
+// const heard = await review.listen(key, start, duration); // 1~30초, 한 번에 한 구간
+// 차단되면 heard.key와 heard.history를 따르고 직접 재생하지 않습니다.
+// await review.note(key, '원음', '미확정', '두 화자가 겹쳐 답변자를 구별하기 어려움');
+// const second = await review.listen(key, nextStart, nextDuration, '응답 직전 호칭으로 답변자 구별');
+// await review.note(key, '원음', '확정', evidence);
+// await review.note(key, '화면', '확정', frameEvidence); // 실제 표시 시각 포함
+```
+
+반드시 `review.listen`을 거칩니다. 확정 후 예외 사유는 `모순: 새 근거와 기존 판정의 차이`로 씁니다. 요청은 재생 전에 기록되므로 중단된 요청도 횟수에 포함하며, 판정이 없으면 먼저 실제 확인 여부와 사유를 기록합니다. 같은 작업을 재개할 때는 기존 `privateFiles`를 다시 사용합니다. 새 작업으로 이어갈 때만 같은 VOD의 이전 작업 핸들을 `source`로 넘겨 `review.jsonl`을 한 번 승계합니다. 이전 기록은 수정하지 않습니다. 기록에는 짧은 근거만 적고 개인정보·인증정보·원음·이미지 자체는 넣지 않습니다. 장면 발굴 담당자나 공개본에는 전달하지 않으며 `fusion.tsv`를 대신하지 않습니다.
 
 ## 형식과 문체
 
@@ -365,6 +390,7 @@ async function makeWorkspace(onWorkspace) {
       readText: { value: async name => { let handle; try { const target = await checked(name); const before = await fs.lstat(target); if (!before.isFile() || before.isSymbolicLink()) fail('STORAGE'); handle = await fs.open(target, constants.O_RDONLY | (constants.O_NOFOLLOW || 0)); const stat = await handle.stat(); if (!stat.isFile() || stat.size > LIMITS.totalBytes || stat.dev !== before.dev || stat.ino !== before.ino) fail('STORAGE'); return await handle.readFile('utf8'); } catch (e) { throw e instanceof TimelineError ? e : new TimelineError('STORAGE', e); } finally { if (handle) { try { await handle.close(); } catch (e) { fail('STORAGE', e); } } } } },
       writeText: { value: async (name, value) => { if (typeof value !== 'string' || Buffer.byteLength(value) > LIMITS.totalBytes) fail('SIZE'); let handle; try { handle = await fs.open(await checked(name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600); await handle.writeFile(value, 'utf8'); } catch (e) { throw e instanceof TimelineError ? e : new TimelineError('STORAGE', e); } finally { if (handle) { try { await handle.close(); } catch (e) { fail('STORAGE', e); } } } } }
     });
+    reviewTargets.set(control, () => checked('review.jsonl'));
     if (onWorkspace !== undefined) { if (typeof onWorkspace !== 'function') fail('INPUT'); await onWorkspace(control); }
     return control;
   } catch (e) { throw e instanceof TimelineError ? e : new TimelineError('WORKSPACE', e); }
@@ -704,6 +730,105 @@ export async function captureFrames({ titleNo, seconds, newPage, authorizedConte
     return shots;
   } catch (e) { primary = e instanceof TimelineError ? e : new TimelineError('FRAME', e); throw primary; }
   finally { if (page && typeof page.close === 'function') { try { await page.close(); } catch (e) { if (!primary) throw new TimelineError('FRAME', e); Object.defineProperty(primary, 'closeCause', { value: e }); } } }
+}
+
+// 검증 기록은 이 모듈이 만든 비공개 작업 폴더에서만 이어 씁니다.
+const reviewTargets = new WeakMap();
+export async function openReview(control, { player, authorizedContext = false, source } = {}) {
+  const file = 'review.jsonl', target = reviewTargets.get(control);
+  if (!target) fail('WORKSPACE');
+  const parse = text => { try { return JSON.parse(text); } catch (e) { fail('JSON', e); } };
+  const meta = parse(await control.readText('meta.json'));
+  const vod = numericId(meta.titleNo), total = secondsField(meta.total);
+  const anchor = key => {
+    const sec = typeof key === 'string' ? playSec(key) : NaN;
+    if (!Number.isFinite(sec) || sec >= total) fail('INPUT');
+    return sec;
+  };
+  const checkRange = (s,d) => {
+    if (!Number.isFinite(s) || s < 0 || !Number.isFinite(d) || d < 1 || d > 30 || s+d > total) fail('INPUT');
+  };
+  const clean = s => {
+    if (typeof s !== 'string' || s.length > 1024) fail('INPUT');
+    return redact(s.trim());
+  };
+  function validate(r) {
+    if (r?.vod !== vod) fail('INPUT');
+    anchor(r.key);
+    if (r.type === '요청' && r.medium === '원음') {
+      checkRange(r.start,r.duration);
+      return {vod,key:r.key,type:r.type,medium:r.medium,start:r.start,duration:r.duration,reason:clean(r.reason)};
+    }
+    if (r.type !== '판정' || !['원음','화면'].includes(r.medium) ||
+        !['확정','미확정','보류'].includes(r.status) || !clean(r.evidence)) fail('INPUT');
+    return {vod,key:r.key,type:r.type,medium:r.medium,status:r.status,evidence:clean(r.evidence)};
+  }
+  const decode = s => s.split(/\r?\n/).filter(Boolean).map(line => validate(parse(line)));
+  let text;
+  try { text = await control.readText(file); }
+  catch (e) {
+    if (!(e instanceof TimelineError) || e.code !== 'STORAGE' || e.cause?.code !== 'ENOENT') throw e;
+    // 새 작업에서만 같은 VOD의 이전 기록을 복사합니다. 원본은 읽기 전용입니다.
+    text = '';
+    if (source && source !== control) {
+      const old = parse(await source.readText('meta.json'));
+      if (numericId(old.titleNo) !== vod || old.total !== total) fail('INPUT');
+      text = decode(await source.readText(file)).map(r => JSON.stringify(r)+'\n').join('');
+    }
+    await control.writeText(file,text);
+  }
+  if (text && !text.endsWith('\n')) fail('STORAGE');
+  const rows = decode(text);
+  let size = Buffer.byteLength(text), busy = false;
+  async function append(record) {
+    const r = validate({vod,...record}), line = JSON.stringify(r)+'\n', bytes = Buffer.byteLength(line);
+    if (size+bytes > LIMITS.totalBytes) fail('SIZE');
+    let handle;
+    try {
+      const name = await target(), before = await fs.lstat(name);
+      if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) fail('STORAGE');
+      handle = await fs.open(name, constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW || 0));
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino || stat.size !== size || stat.nlink !== 1) fail('STORAGE');
+      await handle.writeFile(line,'utf8'); size += bytes; rows.push(r);
+    } catch (e) { throw new TimelineError('STORAGE',e); }
+    finally { if (handle) { try { await handle.close(); } catch (e) { fail('STORAGE',e); } } }
+  }
+  const serial = fn => async (...args) => {
+    if (busy) fail('POLICY');
+    busy = true;
+    try { return await fn(...args); } catch (e) { throw wrap(e); } finally { busy = false; }
+  };
+  const overlap = (r,s,d) => Math.min(r.start+r.duration,s+d)-Math.max(r.start,s);
+  const near = (s,d=1) => {
+    if (!Number.isFinite(s) || s < 0 || !Number.isFinite(d) || d <= 0) fail('INPUT');
+    const keys = new Set(rows.filter(r => r.type === '요청' ? overlap(r,s,d)>0 : anchor(r.key)>=s && anchor(r.key)<s+d).map(r=>r.key));
+    return rows.filter(r=>keys.has(r.key)).map(r=>({...r}));
+  };
+  const note = serial(async (key,medium,status,evidence) => {
+    if (medium === '원음' && rows.findLast(r=>r.key===key && r.medium===medium)?.type !== '요청') fail('INPUT');
+    await append({key,type:'판정',medium,status,evidence});
+  });
+  const listen = serial(async (key,start,duration,reason='') => {
+    const at = anchor(key); checkRange(start,duration); reason = clean(reason);
+    const audio = rows.filter(r=>r.medium==='원음'), history = audio.filter(r=>r.key===key);
+    const stop = (why,k=key) => ({blocked:true,why,key:k,history:audio.filter(r=>r.key===k).map(r=>({...r}))});
+    if (history.filter(r=>r.type==='요청').length >= 2) return stop('장면당 최대 2회입니다. 기록을 쓰거나 보류하세요.');
+    const same = audio.find(r=>r.type==='요청' && r.key!==key && Math.abs(anchor(r.key)-at)<=10 &&
+      overlap(r,start,duration)>=0.65*Math.min(duration,r.duration));
+    if (same) return stop('인접한 원음과 중복됩니다. 기존 장면 키를 확인하세요.',same.key);
+    const last = history.at(-1);
+    if (last?.type==='요청') return stop('먼저 직전 결과를 기록하세요.');
+    if (last?.status==='보류') return stop('보류한 장면입니다.');
+    if (last?.status==='확정' && !/^모순:\s*\S/.test(reason)) return stop('기존 판정과 충돌하는 새 근거가 필요합니다.');
+    if (last && !reason) return stop('해결할 의문을 적으세요.');
+    if (authorizedContext !== true || typeof player?.url !== 'function' || typeof player.audio?.listen !== 'function') fail('AUTHORIZATION');
+    const u = checkUrl(player.url(),new Set(['vod.sooplive.com']));
+    if (u.pathname !== '/player/'+vod) fail('URL');
+    await append({key,type:'요청',medium:'원음',start,duration,reason});
+    return await player.audio.listen({start,duration});
+  });
+  return {near,note,listen};
 }
 
 // 채팅 반응창: 시간순 원본에서만 계산합니다.
