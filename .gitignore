@@ -31,3 +31,17 @@ reply-*.txt
 browser-profile/
 soop-timeline-runtime.mjs
 node_modules/
+
+# 독립 장면·목차·판정표 및 방송국별 비공개 일정
+schedules/
+seg*_scene.md
+seg*_story.md
+seg*_picks.tsv
+sarsa-outline.json
+tracks.json
+story-notes.md
+fusion-candidates.json
+fusion-candidates.tsv
+fusion.tsv
+changes.json
+*_하이라이트_검수용.txt
